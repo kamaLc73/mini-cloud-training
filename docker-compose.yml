@@ -1,0 +1,105 @@
+version: '3.9'
+
+services:
+  # Backend FastAPI
+  backend:
+    build: ./backend
+    container_name: mini_cloud_backend
+    ports:
+      - "8000:8000"
+    environment:
+      - SECRET_KEY=${SECRET_KEY:-change-me-in-production}
+      - MLFLOW_TRACKING_URI=http://mlflow:5000
+    volumes:
+      - ./storage/datasets:/storage/datasets
+      - ./storage/models:/storage/models
+      - ./storage/mlflow:/mlflow
+    networks:
+      - mini_cloud_network
+    restart: unless-stopped
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    # Optionnel: décommenter si GPU disponible
+    # runtime: nvidia
+
+  # Frontend Streamlit
+  frontend:
+    build: ./frontend
+    container_name: mini_cloud_frontend
+    ports:
+      - "8501:8501"
+    environment:
+      - API_URL=http://backend:8000
+    depends_on:
+      - backend
+    networks:
+      - mini_cloud_network
+    restart: unless-stopped
+
+  # MLflow Server
+  mlflow:
+    build: ./mlflow
+    container_name: mini_cloud_mlflow
+    ports:
+      - "5000:5000"
+    environment:
+      - MLFLOW_BACKEND_STORE_URI=sqlite:////mlflow/mlflow.db
+      - MLFLOW_ARTIFACT_ROOT=/mlflow/artifacts
+    volumes:
+      - ./storage/mlflow:/mlflow
+    networks:
+      - mini_cloud_network
+    restart: unless-stopped
+    command: >
+      mlflow server
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --default-artifact-root /mlflow/artifacts
+      --host 0.0.0.0
+      --port 5000
+
+  # Base de données (Optionnel - pour production)
+  # postgres:
+  #   image: postgres:15-alpine
+  #   container_name: mini_cloud_db
+  #   environment:
+  #     POSTGRES_USER: ${POSTGRES_USER:-minicloud}
+  #     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-minicloud123}
+  #     POSTGRES_DB: ${POSTGRES_DB:-minicloud}
+  #   volumes:
+  #     - postgres_data:/var/lib/postgresql/data
+  #   networks:
+  #     - mini_cloud_network
+  #   restart: unless-stopped
+
+  # MinIO (Stockage S3-compatible - Optionnel)
+  # minio:
+  #   image: minio/minio:latest
+  #   container_name: mini_cloud_minio
+  #   ports:
+  #     - "9000:9000"
+  #     - "9001:9001"
+  #   environment:
+  #     MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+  #     MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin123}
+  #   volumes:
+  #     - minio_data:/data
+  #   command: server /data --console-address ":9001"
+  #   networks:
+  #     - mini_cloud_network
+  #   restart: unless-stopped
+
+networks:
+  mini_cloud_network:
+    driver: bridge
+
+volumes:
+  # postgres_data:
+  # minio_data:
+  datasets:
+  models:
+  mlflow_data:
